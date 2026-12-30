@@ -1,0 +1,48 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: appium/WebDriverAgent
+          ref: v16.15.3
+          persist-credentials: false
+      - name: Build (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Debug-iphoneos/WebDriverAgentRunner-Runner.app
+          test -d "$APP"
+          # iOS 17+ uses the XCTest frameworks already on the device
+          rm -rf "$APP"/Frameworks/XC*.framework "$APP"/Frameworks/Testing.framework "$APP"/Frameworks/libXCTestSwiftSupport.dylib
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cp LICENSE out/LICENSE-WebDriverAgent.txt
+          cd out
+          zip -qry ios-remote-helper.ipa Payload
+          shasum -a 256 ios-remote-helper.ipa | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-remote-helper
+          if-no-files-found: error
+          path: |
+            out/ios-remote-helper.ipa
+            out/LICENSE-WebDriverAgent.txt
+            out/SHA256.txt
